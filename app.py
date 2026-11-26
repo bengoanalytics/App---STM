@@ -359,26 +359,26 @@ st.write("")
 
 with st.container(border=True):
     st.markdown("#### Cómo se mueve el día")
-    st.caption("Barras: personas que suben por ómnibus (color = nivel). Línea: ómnibus por hora. "
+    st.caption("Barras: personas que suben por hora (color = nivel de demanda por ómnibus). Línea: ómnibus por hora. "
                "Debajo de cada hora, la cantidad de ómnibus programados.")
     horas = list(range(24))
-    y = perfil["indice"].fillna(0)
+    y = perfil["ascensos_tipicos"].fillna(0)
     fig = go.Figure()
     fig.add_trace(go.Bar(
-        x=horas, y=y, name="Personas por ómnibus",
+        x=horas, y=y, name="Personas por hora",
         marker=dict(color=[COLOR[n] for n in perfil["nivel"]],
                     line=dict(color="#14181F", width=[3 if h == hora else 0 for h in horas])),
-        customdata=np.stack([perfil["ascensos_tipicos"], perfil["salidas"],
+        customdata=np.stack([perfil["indice"].fillna(0), perfil["salidas"],
                              [NOMBRE_NIVEL[n] for n in perfil["nivel"]]], axis=-1),
-        hovertemplate=("%{x}:00 · %{customdata[2]}<br>%{y:.1f} personas por ómnibus"
-                       "<br>%{customdata[0]:.0f} personas por hora · %{customdata[1]} ómnibus<extra></extra>")))
+        hovertemplate=("%{x}:00 · %{customdata[2]}<br>%{y:.0f} personas por hora"
+                       "<br>%{customdata[1]} ómnibus · %{customdata[0]:.1f} personas por ómnibus<extra></extra>")))
     fig.add_trace(go.Scatter(
         x=horas, y=perfil["salidas"], name="Ómnibus por hora", yaxis="y2", mode="lines",
         line=dict(color="#14181F", width=2), hovertemplate="%{x}:00 · %{y:.0f} ómnibus<extra></extra>"))
     ticks = [f"{h}<br><b>{int(s) if s else '–'}</b>" for h, s in zip(horas, perfil["salidas"])]
     fig.update_layout(
         xaxis=dict(tickmode="array", tickvals=horas, ticktext=ticks, title="Hora / ómnibus"),
-        yaxis=dict(title="Personas por ómnibus", gridcolor="#ECEEF2"),
+        yaxis=dict(title="Personas por hora", gridcolor="#ECEEF2", rangemode="tozero"),
         yaxis2=dict(title="Ómnibus por hora", overlaying="y", side="right", showgrid=False, rangemode="tozero",
                     tickformat="d", dtick=2),
         height=380, margin=dict(l=0, r=0, t=10, b=0), plot_bgcolor="#FFFFFF", paper_bgcolor="#FFFFFF",
@@ -411,9 +411,21 @@ with st.container(border=True):
         marker=dict(size=24, color=COLOR[nivel]), customdata=[[codigo_parada]],
         text=[f"  {DIRECCION[codigo_parada]}"], textposition="middle right",
         textfont=dict(size=14, color="#14181F"), hovertemplate="%{text}<extra></extra>"))
+    # Centro = la parada elegida. El zoom se ajusta para que entre el recorrido (con tope: si es muy
+    # largo se ve la parte cercana a la parada, pero la parada siempre queda en el centro).
+    lat0, lon0 = float(sel["lat"]), float(sel["lon"])
+    zoom_mapa = 13.0
+    if not ruta.empty:
+        rl, ro = np.array(a_lista(ruta.iloc[0]["lat"]), float), np.array(a_lista(ruta.iloc[0]["lon"]), float)
+        mitad_lat = max(np.abs(rl - lat0).max(), 0.004) * 1.15
+        mitad_lon = max(np.abs(ro - lon0).max(), 0.004) * 1.15
+        ancho_px, alto_px, k = 900, 520, np.cos(np.radians(lat0))
+        z_lon = np.log2(360 * ancho_px / (256 * 2 * mitad_lon))
+        z_lat = np.log2(360 * k * alto_px / (256 * 2 * mitad_lat))
+        zoom_mapa = float(min(13.5, max(11.0, min(z_lon, z_lat))))
     fig_mapa.update_layout(
-        map=dict(style="carto-positron", zoom=11.6,
-                 center=dict(lat=(float(sel["lat"]) - 34.880) / 2, lon=(float(sel["lon"]) - 56.170) / 2)),
+        map=dict(style="carto-positron", zoom=zoom_mapa, center=dict(lat=lat0, lon=lon0)),
+        uirevision=f"{codigo_parada}-{variante}",
         height=520, margin=dict(l=0, r=0, t=0, b=0),
         legend=dict(orientation="h", y=0.01, x=0.01, bgcolor="rgba(255,255,255,0.85)"))
     st.plotly_chart(fig_mapa, width="stretch", key="mapa", on_select=_click_mapa, selection_mode="points")
